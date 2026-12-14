@@ -1,0 +1,13 @@
+# colcon output (rebuild with: colcon build --symlink-install)
+/build/
+/install/
+/log/
+
+node_modules/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# what the dashboard writes on the rover
+recordings/
+dashboard_audit/
