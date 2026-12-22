@@ -1,8 +1,10 @@
 import { useState } from 'react';
+import { whyNoVideo } from '../cameras';
 import { age, fixed, megabytes } from '../format';
 import { useLive } from '../hooks';
-import type { Diagnostics as Report, State, Status } from '../link/types';
+import type { Diagnostics as Report, State, Status, VideoState } from '../link/types';
 import { Badge, Panel, Readout } from '../widgets/basics';
+import { RoverLinkRows } from './Overview';
 
 const LEVEL: Record<number, State> = { 0: 'connected', 1: 'warning', 2: 'error', 3: 'error' };
 const LEVEL_NAME: Record<number, string> = { 0: 'OK', 1: 'WARN', 2: 'ERROR', 3: 'STALE' };
@@ -70,7 +72,14 @@ export function Diagnostics({ status, now }: { status?: Status; now: number }) {
             </tbody>
           </table>
         </Panel>
-        <Panel title="STREAMS TO THIS BROWSER" right="held back = not sent, by design">
+        <Panel title="VIDEO" right="rover: camera → H.264 → UDP · base station: UDP → pictures for this page">
+          {Object.entries(status?.video ?? {}).map(([name, video]) => (
+            <VideoRow key={name} name={name} video={video} open={open === 'video ' + name} onOpen={() => setOpen(open === 'video ' + name ? '' : 'video ' + name)} />
+          ))}
+          {!status && <div className="note">No status from the base station program.</div>}
+          <div className="note">Click a camera for the two GStreamer commands: each can be pasted into a terminal on its computer to try that half by hand.</div>
+        </Panel>
+        <Panel title="STREAMS TO THIS BROWSER" right="cap = most frames a second the rover sends">
           <table className="table">
             <thead>
               <tr>
@@ -79,8 +88,6 @@ export function Diagnostics({ status, now }: { status?: Status; now: number }) {
                 <th>kbit/s</th>
                 <th>fps</th>
                 <th>cap</th>
-                <th>held: budget</th>
-                <th>held: link</th>
               </tr>
             </thead>
             <tbody>
@@ -91,8 +98,6 @@ export function Diagnostics({ status, now }: { status?: Status; now: number }) {
                   <td className="cell-number">{fixed(outlet.bps / 1000, 0)}</td>
                   <td className="cell-number">{fixed(outlet.fps, 1)}</td>
                   <td className="cell-number">{outlet.cap ?? '—'}</td>
-                  <td className="cell-number">{outlet.held_budget}</td>
-                  <td className="cell-number">{outlet.held_link}</td>
                 </tr>
               ))}
             </tbody>
@@ -100,8 +105,11 @@ export function Diagnostics({ status, now }: { status?: Status; now: number }) {
         </Panel>
       </div>
       <div className="column">
+        <Panel title="LINK TO THE ROVER" right={status?.rover ? `${status.rover.host} · version ${status.rover.version}` : ''}>
+          <RoverLinkRows status={status} />
+        </Panel>
         <Panel title="COMPUTER ON THE ROVER">
-          {!system && <div className="note">No report from the backend.</div>}
+          {!system && <div className="note">No report from the rover.</div>}
           {system && (
             <>
               <Readout label="CPU" value={`${fixed(system.cpu, 0)} % of ${system.cores.length} cores`} tone={system.cpu > 75 ? 'tone-warn' : ''} />
@@ -118,7 +126,7 @@ export function Diagnostics({ status, now }: { status?: Status; now: number }) {
               {Object.entries(system.temperatures).map(([name, value]) => (
                 <Readout key={name} label={`TEMP ${name.toUpperCase()}`} value={`${fixed(value, 0)} °C`} tone={value > 85 ? 'tone-bad' : value > 70 ? 'tone-warn' : ''} />
               ))}
-              <Readout label="DASHBOARD BACKEND" value={`${fixed(system.backend.cpu, 0)} % of one core, ${system.backend.ram_mb} MB`} />
+              <Readout label="DASHBOARD'S NODE ON THE ROVER" value={`${fixed(system.backend.cpu, 0)} % of one core, ${system.backend.ram_mb} MB`} />
             </>
           )}
         </Panel>
@@ -151,6 +159,65 @@ export function Diagnostics({ status, now }: { status?: Status; now: number }) {
           {status?.audit.problem && <div className="note tone-bad">{status.audit.problem}</div>}
         </Panel>
       </div>
+    </div>
+  );
+}
+
+/** One camera: where its video stands on the rover and at the base station, and on a click the two commands. */
+function VideoRow({ name, video, open, onOpen }: { name: string; video: VideoState; open: boolean; onOpen: () => void }) {
+  const works = video.receiving && video.rx_fps > 0;
+  const idle = !video.receiving && (video.state === 'off' || video.state === undefined);
+  const state: State = works ? 'connected' : idle || video.state === 'no camera' ? 'disconnected' : video.state === 'starting' || video.state === 'waiting' ? 'warning' : 'error';
+  const word = works ? `${fixed(video.rx_fps, 0)} FPS` : video.state === 'no camera' ? 'NO CAMERA' : idle ? 'OFF' : 'NO VIDEO';
+  return (
+    <div className="node">
+      <button type="button" className="node-head" onClick={onOpen}>
+        <Badge state={state}>{word}</Badge>
+        <span className="node-name">
+          {name} {video.name ? `· ${video.name}` : ''} {video.source ? `(${video.source})` : ''}
+        </span>
+      </button>
+      <div className="node-message">{works ? video.text : idle ? 'not looked at: no browser has this camera on' : whyNoVideo(video)}</div>
+      {open && (
+        <table className="table table-values">
+          <tbody>
+            <tr>
+              <td>on the rover</td>
+              <td>
+                {video.state ?? 'not heard'} {video.text}
+              </td>
+            </tr>
+            <tr>
+              <td>camera gives</td>
+              <td>{video.camera_size ? `${video.camera_size[0]} x ${video.camera_size[1]} at ${fixed(video.camera_fps, 1)} pictures/s` : '—'}</td>
+            </tr>
+            <tr>
+              <td>sent as</td>
+              <td>{video.kbps ? `${video.height}p, ${video.fps} pictures/s, ${video.kbps} kbit/s, encoder ${video.encoder || '—'}, to ${video.to || 'nowhere'}` : '—'}</td>
+            </tr>
+            <tr>
+              <td>arrives here</td>
+              <td>
+                UDP port {video.port}: {video.receiving ? `${fixed(video.rx_fps, 1)} pictures/s decoded` : 'not listening (no browser looks at it)'} {video.rx_text}
+              </td>
+            </tr>
+            {Object.entries(video.tried ?? {}).map(([encoder, why]) => (
+              <tr key={encoder}>
+                <td>encoder {encoder}</td>
+                <td>did not work: {why}</td>
+              </tr>
+            ))}
+            <tr>
+              <td>rover runs</td>
+              <td className="command">{video.command || '—'}</td>
+            </tr>
+            <tr>
+              <td>base station runs</td>
+              <td className="command">{video.rx_command || '—'}</td>
+            </tr>
+          </tbody>
+        </table>
+      )}
     </div>
   );
 }

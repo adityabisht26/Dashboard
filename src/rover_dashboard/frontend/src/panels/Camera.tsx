@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
-import { browserPhotoName, CAMERA_TILES, download, downloadBlob, fileUrl, missingText } from '../cameras';
+import { browserPhotoName, CAMERA_TILES, download, downloadBlob, fileUrl } from '../cameras';
 import { duration, fixed, sizeText } from '../format';
 import { ask, useHello, useLive, usePageStreams } from '../hooks';
 import { link } from '../link/connection';
 import { asBlob } from '../link/protocol';
-import type { Cameras, CameraTile, CameraTileState, OutletStatus, PictureDescription, Recording, Status } from '../link/types';
+import type { Cameras, CameraTile, CameraTileState, OutletStatus, PictureDescription, Recording, Status, VideoState } from '../link/types';
 import { Choice } from '../widgets/basics';
 import { VideoCanvas } from '../widgets/VideoCanvas';
 
@@ -24,6 +24,7 @@ interface Notice {
 const NOTICE_MS = 10000;
 const FILES_SHOWN = 6;
 const HEIGHTS = [1080, 720, 480];
+const BITRATES = [300, 800, 1500, 3000]; // kbit/s for each of the cameras but the drive camera
 
 export function Camera({ status, now }: { status?: Status; now: number }) {
   const hello = useHello();
@@ -52,22 +53,20 @@ export function Camera({ status, now }: { status?: Status; now: number }) {
 
   const shown = expanded ? tiles.filter((tile) => tile.stream === expanded) : tiles;
   const others = status?.settings['cameras.height']; // the D455 and cameras 3 to 6
-  const drive = status?.settings['drive_video.height'];
-  const setHeight = (value: number) => {
-    void ask({ t: 'setting', name: 'cameras.height', value });
-    void ask({ t: 'setting', name: 'drive_video.height', value });
-  };
+  const drive = status?.settings['drive_video.height']; // the drive camera has its own: set on TRAVERSAL
+  const driveKbps = status?.settings['drive_video.kbps'];
+  const kbps = status?.settings['cameras.kbps'];
+  const set = (name: string, value: number) => void ask({ t: 'setting', name, value });
   return (
     <div className="cameras">
       <div className="cam-bar">
-        <span className="cam-files-title">PICTURES SENT</span>
-        <Choice options={HEIGHTS} value={others !== undefined && others === drive ? others : 0} onChange={setHeight} unit="p" disabled={locked || others === undefined} hint={locked ? 'read-only in AUTONOMOUS' : 'the height of every camera\'s pictures as they are sent to this dashboard'} />
-        {others !== undefined && others !== drive && (
-          <span className="tone-warn">
-            now: drive camera {drive}p, the others {others}p
-          </span>
-        )}
-        <span className="note">a taller picture is shrunk on the rover; a camera that takes smaller ones is sent as it is · recordings and photos keep the camera&apos;s own size</span>
+        <span className="cam-files-title">D455 AND CAMERAS 3 TO 6</span>
+        <Choice options={HEIGHTS} value={others ?? 0} onChange={(value) => set('cameras.height', value)} unit="p" disabled={locked || others === undefined} hint={locked ? 'read-only in AUTONOMOUS' : 'the height of the video of each of these cameras as the rover sends it'} />
+        <span className="cam-files-title">KBIT/S EACH</span>
+        <Choice options={BITRATES} value={kbps ?? 0} onChange={(value) => set('cameras.kbps', value)} disabled={locked || kbps === undefined} hint={locked ? 'read-only in AUTONOMOUS' : 'what each of these cameras takes of the radio link'} />
+        <span className="note">
+          drive camera: {drive ?? '—'}p at {driveKbps ?? '—'} kbit/s (set on TRAVERSAL) · sent as H.264 video; a taller picture is shrunk on the rover · recordings and photos keep the camera&apos;s own pictures at their own size
+        </span>
       </div>
       <div className={expanded ? 'cam-grid cam-grid-one' : 'cam-grid'}>
         {shown.map((tile) => (
@@ -76,6 +75,7 @@ export function Camera({ status, now }: { status?: Status; now: number }) {
             tile={tile}
             state={doc?.tiles.find((entry) => entry.stream === tile.stream)}
             outlet={outlets?.[tile.stream]}
+            video={status?.video?.[tile.stream]}
             now={now}
             locked={locked}
             expanded={expanded === tile.stream}
@@ -92,6 +92,7 @@ function Tile({
   tile,
   state,
   outlet,
+  video,
   now,
   locked,
   expanded,
@@ -100,6 +101,7 @@ function Tile({
   tile: CameraTile;
   state?: CameraTileState;
   outlet?: OutletStatus;
+  video?: VideoState;
   now: number;
   locked: boolean;
   expanded: boolean;
@@ -110,7 +112,6 @@ function Tile({
   const say = (text: string, tone = '') => setNotice({ text, tone, at: Date.now() });
   const recording = state?.recording ?? null;
   const source = state?.source;
-  const topic = tile.topic || source?.topic || '';
 
   const photo = async () => {
     if (locked) {
@@ -188,7 +189,7 @@ function Tile({
           </button>
         </span>
       </div>
-      <VideoCanvas stream={tile.stream} label={tile.label} now={now} outlet={outlet} topic={topic} locked={locked} missing={missingText(tile.stream, tile.label, topic, source)}>
+      <VideoCanvas stream={tile.stream} label={tile.label} now={now} outlet={outlet} video={video} locked={locked}>
         {recording && (
           <div className="cam-rec">
             <span className="cam-rec-dot">●</span> REC {duration(recording.seconds)} · {sizeText(recording.bytes)}

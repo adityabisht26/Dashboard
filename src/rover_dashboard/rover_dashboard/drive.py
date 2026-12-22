@@ -256,8 +256,11 @@ class Drive:
         with self.lock:
             now = self.clock()
             t = self.model.snapshot(self, self.held, now, self.key_time, self.title)
+            transport = t.transport
+            if ':' in t.port and not t.port.startswith('/'):    # the bridge names a network address (VYOMI's
+                transport = transport.replace('USB SERIAL', 'ETHERNET')     # does): rover_control's words say USB
             return {
-                'available': True, 'link': t.link, 'link_level': t.link_level, 'transport': t.transport,
+                'available': True, 'link': t.link, 'link_level': t.link_level, 'transport': transport,
                 'port': t.port, 'updated_s': rounded(t.updated_s, 2), 'round_trip_ms': rounded(t.round_trip_ms, 1),
                 'heartbeat_hz': rounded(t.heartbeat_hz, 1), 'live': bool(t.live),
                 'wheels': [[w.name, rounded(w.output), rounded(w.target), w.word] for w in t.wheels],

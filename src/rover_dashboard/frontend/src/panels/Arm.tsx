@@ -1,11 +1,11 @@
 import { useState } from 'react';
 import { keyNames, useArmKeys, type ArmAction } from '../arm';
-import { CAMERA_TILES, missingText } from '../cameras';
+import { CAMERA_TILES } from '../cameras';
 import { fixed } from '../format';
 import { ask, useHello, useLive, usePageStreams } from '../hooks';
 import { link } from '../link/connection';
 import { useCell, useStored } from '../link/store';
-import type { Cameras, JointRow, Manipulator, ManipulatorOn, Status } from '../link/types';
+import type { JointRow, Manipulator, ManipulatorOn, Status } from '../link/types';
 import { Choice, HoldButton, Panel, Readout } from '../widgets/basics';
 import { VideoCanvas } from '../widgets/VideoCanvas';
 
@@ -67,7 +67,6 @@ function NotSetUp({ arm }: { arm: Manipulator & { available: false } }) {
 export function Arm({ status, now }: { status?: Status; now: number }) {
   const hello = useHello();
   const arm = useLive<Manipulator>('manipulator', now, 2500)?.payload;
-  const cameras = useLive<Cameras>('cameras', now, 5000)?.payload;
   const told = useCell(link.armReply);
   const connected = useCell(link.state).phase === 'open';
   const locked = status?.read_only ?? false;
@@ -94,8 +93,6 @@ export function Arm({ status, now }: { status?: Status; now: number }) {
     onAction: act,
   });
 
-  const source = cameras?.tiles.find((entry) => entry.stream === tile.stream)?.source;
-  const topic = tile.topic || source?.topic || '';
   const word = !arm ? 'NO DATA' : !arm.available ? 'NOT SET UP' : locked ? 'LOCKED' : arm.enabled ? 'ENABLED' : 'DISABLED';
   const tone = !arm ? 'hud-off' : !arm.available ? 'hud-warn' : locked ? 'hud-warn' : arm.enabled ? 'hud-good' : 'hud-off';
   const jogRefusal = told && !told.ok ? told.reason : '';
@@ -110,7 +107,7 @@ export function Arm({ status, now }: { status?: Status; now: number }) {
           <span className="note">the picture beside the arm&apos;s controls: choose the camera that sees the arm</span>
         </div>
         <div className="arm-video">
-          <VideoCanvas stream={tile.stream} label={tile.label} now={now} outlet={status?.link.streams[tile.stream]} topic={topic} locked={locked} missing={missingText(tile.stream, tile.label, topic, source)} />
+          <VideoCanvas stream={tile.stream} label={tile.label} now={now} outlet={status?.link.streams[tile.stream]} video={status?.video?.[tile.stream]} locked={locked} />
         </div>
         <div className="key-hints arm-keys">
           <span>

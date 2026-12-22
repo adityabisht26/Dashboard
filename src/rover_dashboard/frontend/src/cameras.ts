@@ -1,7 +1,7 @@
 // The CAMERA page's six tiles without React: their names, what a tile says without a picture, and how a photo
 // or recording reaches this computer. See rover_dashboard/cameras.py for the rover's half.
 
-import type { CameraSource, CameraTile } from './link/types';
+import type { CameraTile, VideoState } from './link/types';
 
 /** As the rover lists them in its greeting; used until the greeting has come. */
 export const CAMERA_TILES: CameraTile[] = [
@@ -38,13 +38,14 @@ export function fileUrl(name: string): string {
   return `api/cameras/file?name=${encodeURIComponent(name)}`;
 }
 
-/** What a tile says while no picture comes. */
-export function missingText(stream: string, label: string, topic: string, source?: CameraSource | null): string {
-  const where = topic ? ` (topic ${topic})` : '';
-  const said = source?.text ? ` · ${source.text}` : '';
-  if (stream === 'd455_video') return `No colour picture from the D455${where}${said}`;
-  if (stream === 'drive_video') return `No picture from the drive camera${where}: is the cameras node running?${said}`;
-  return `Waiting for a camera: the cameras node gives ${label} to the next USB camera it finds${where}${said}`;
+/** Why a camera shows no picture, in the words of the end that knows: the base station's if it has any (no link,
+ *  nothing arriving on the UDP port), else the rover's (no camera, the encoder failed, still starting). */
+export function whyNoVideo(video?: VideoState): string {
+  if (!video) return 'no picture yet';
+  if (video.rx_text) return video.rx_text;
+  if (video.state === 'on') return 'the rover sends it; waiting for the first picture';
+  if (video.state === undefined) return 'no picture: the rover is not heard';
+  return `${video.state.toUpperCase()} on the rover${video.text ? ': ' + video.text : ''}`;
 }
 
 /** Hands a file to the browser's downloads. */

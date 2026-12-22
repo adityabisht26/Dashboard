@@ -187,6 +187,8 @@ a.cam-file:hover { border-color: var(--accent); color: var(--bright); }
 .traversal:fullscreen { width: 100vw; height: 100vh; }
 .video { position: relative; flex: 1; min-height: 0; min-width: 0; background: #000; overflow: hidden; display: flex; }
 .video > canvas { width: 100%; height: 100%; object-fit: contain; display: block; }
+/* TRAVERSAL, PICTURE FILL: the picture covers the whole area; what does not fit is cut off at its edges */
+.video-fill > canvas { object-fit: cover; }
 .video-stale > canvas { opacity: 0.45; }
 .video-empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--dim); padding: 0 24px; text-align: center; }
 .traversal .video-empty { padding: 0 380px 0 24px; }
@@ -384,3 +386,6 @@ kbd { border-radius: 2px; }
   .stage { min-height: 420px; }
   .app { min-width: 0; }
 }
+
+/* a command to paste into a terminal (DIAGNOSTICS, VIDEO): one click selects all of it */
+.command { font-family: ui-monospace, 'DejaVu Sans Mono', monospace; font-size: 11px; word-break: break-all; user-select: all; }

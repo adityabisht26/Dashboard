@@ -5,7 +5,6 @@ import struct
 import tempfile
 import threading
 import time
-import types
 
 import cv2
 import numpy as np
@@ -23,12 +22,8 @@ def jpeg(number, width=64, height=48):
 
 
 def compressed(number, **size):
-    return types.SimpleNamespace(data=jpeg(number, **size))
-
-
-def raw(number, width=64, height=48):
-    image = np.full((height, width, 3), number % 256, np.uint8)
-    return types.SimpleNamespace(height=height, width=width, encoding='rgb8', step=width * 3, data=image.tobytes())
+    """A camera's picture as rover_video.py hands it over: JPEG bytes."""
+    return jpeg(number, **size)
 
 
 def chunks(path):
@@ -96,7 +91,7 @@ def test_a_file_whose_writing_was_cut_short_still_says_how_many_pictures_it_hold
 
 def recording(folder, stream='drive_video', **more):
     more.setdefault('free', lambda path: 100e9)
-    return cameras.Recording(folder, stream, 90, 2e9, **more)
+    return cameras.Recording(folder, stream, 2e9, **more)
 
 
 def wait_for(condition, seconds=5.0):
@@ -110,7 +105,7 @@ def test_a_recording_writes_every_picture_handed_to_it():
     folder = tempfile.mkdtemp()
     taken = recording(folder)
     for i in range(30):
-        taken.put(compressed(i), 1000, i / 30.0)
+        taken.put(compressed(i), i / 30.0)
     taken.stop()
     summary = taken.summary()
     assert summary['frames'] == 30 and summary['dropped'] == 0 and summary['reason'] == ''
@@ -122,7 +117,7 @@ def test_a_long_recording_goes_on_in_a_next_file():
     folder = tempfile.mkdtemp()
     taken = recording(folder, segment_bytes=4000)
     for i in range(40):
-        taken.put(compressed(i), 1000, i / 30.0)
+        taken.put(compressed(i), i / 30.0)
     taken.stop()
     files = taken.summary()['files']
     assert len(files) > 2 and files[1].endswith('_2.avi') and all(cameras.NAME.match(name) for name in files)
@@ -136,13 +131,13 @@ def test_a_slow_disk_drops_the_oldest_pictures_and_never_holds_up_the_callbacks(
     released = threading.Event()
 
     class Slow(cameras.Recording):
-        def write(self, message, at):
+        def write(self, data, at):
             released.wait(5.0)
-            super().write(message, at)
-    taken = Slow(folder, 'cam3', 90, 2e9, free=lambda path: 100e9, queue_bytes=5000)
+            super().write(data, at)
+    taken = Slow(folder, 'cam3', 2e9, free=lambda path: 100e9, queue_bytes=5000)
     started = time.monotonic()
     for i in range(20):
-        taken.put(compressed(i), 1000, i / 30.0)
+        taken.put(compressed(i), i / 30.0)
     assert time.monotonic() - started < 0.5         # put() never waits for the disk
     released.set()
     taken.stop()
@@ -154,7 +149,7 @@ def test_a_recording_stops_by_itself_when_the_disk_is_nearly_full():
     folder = tempfile.mkdtemp()
     free = {'bytes': 100e9}
     taken = recording(folder, free=lambda path: free['bytes'])
-    taken.put(compressed(1), 1000, 0.0)
+    taken.put(compressed(1), 0.0)
     assert wait_for(lambda: taken.frames == 1)
     free['bytes'] = 1e9
     assert wait_for(lambda: not taken.active, cameras.CHECK_S + 3.0)
@@ -162,15 +157,16 @@ def test_a_recording_stops_by_itself_when_the_disk_is_nearly_full():
     assert len(chunks(os.path.join(folder, taken.files[0]))['pictures']) == 1     # the file is closed properly
 
 
-def test_the_d455_raw_pictures_are_made_into_jpeg_once():
+def test_what_is_not_a_jpeg_picture_is_counted_and_not_written():
     folder = tempfile.mkdtemp()
     taken = recording(folder, stream='d455_video')
-    for i in range(5):
-        taken.put(raw(i * 40), 64 * 48 * 3, i / 15.0)
+    taken.put(compressed(1), 0.0)
+    taken.put(b'not a picture at all', 0.1)
+    taken.put(compressed(2), 0.2)
     taken.stop()
-    found = chunks(os.path.join(folder, taken.files[0]))
-    assert len(found['pictures']) == 5 and all(p[:2] == b'\xff\xd8' for p in found['pictures'])
-    assert (found['width'], found['height']) == (64, 48)
+    summary = taken.summary()
+    assert summary['frames'] == 2 and summary['broken'] == 1
+    assert len(chunks(os.path.join(folder, taken.files[0]))['pictures']) == 2
 
 
 def test_a_photo_is_the_newest_picture_and_only_a_fresh_one():
@@ -183,11 +179,13 @@ def test_a_photo_is_the_newest_picture_and_only_a_fresh_one():
         kept.photo('drive_video', None, None)
     name, size, width, height = kept.photo('drive_video', message, 0.1)
     assert cameras.NAME.match(name) and name.startswith('photo_drive_')
-    assert (size, width, height) == (len(message.data), 80, 60)
+    assert (size, width, height) == (len(message), 80, 60)
     with open(os.path.join(folder, name), 'rb') as source:
-        assert source.read() == message.data       # as the camera made it
-    name, _, width, _ = kept.photo('d455_video', raw(3), 0.1)
+        assert source.read() == message            # as the camera made it
+    name, _, width, _ = kept.photo('d455_video', compressed(3), 0.1)
     assert name.startswith('photo_d455_') and width == 64
+    with pytest.raises(LookupError, match='not a JPEG'):
+        kept.photo('cam3', b'something else', 0.1)
     assert not [entry for entry in os.listdir(folder) if entry.endswith('.part')]
 
 
@@ -214,8 +212,8 @@ def test_a_file_being_recorded_is_not_given_out_and_the_page_learns_about_everyt
         kept.start('drive_video')
     assert kept.recording() == ['drive_video']
     for i in range(10):
-        kept.on_frame('drive_image', compressed(i), i / 30.0)
-        kept.on_frame('cam3_image', compressed(i), i / 30.0)            # not recorded: ignored
+        kept.on_jpeg('drive_video', compressed(i), i / 30.0)
+        kept.on_jpeg('cam3', compressed(i), i / 30.0)                   # not recorded: ignored
     assert wait_for(lambda: kept.recordings['drive_video'].frames == 10)
     with pytest.raises(LookupError, match='still being recorded'):
         kept.open_file(first)
@@ -251,7 +249,7 @@ def test_the_dashboard_stopping_closes_every_recording():
     folder = tempfile.mkdtemp()
     kept = cameras.Cameras(folder, free=lambda path: 100e9)
     kept.start('cam6')
-    kept.on_frame('cam6_image', compressed(1), 0.0)
+    kept.on_jpeg('cam6', compressed(1), 0.0)
     assert wait_for(lambda: kept.recordings['cam6'].frames == 1)
     kept.close()
     assert kept.finished['cam6']['reason'] == 'the dashboard stopped'

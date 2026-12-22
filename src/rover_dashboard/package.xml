@@ -2,8 +2,8 @@
 <?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
 <package format="3">
   <name>rover_dashboard</name>
-  <version>0.1.0</version>
-  <description>Live dashboard for the base station: a backend on the rover that reads the perception topics and sends them to a browser over one WebSocket, inside a bandwidth budget, and the frontend that browser shows. Read-only in AUTONOMOUS mode.</description>
+  <version>0.2.0</version>
+  <description>Mission dashboard in two halves. On the rover, a node reads the ROS topics and sends telemetry over one TCP connection and the cameras as H.264 over UDP (GStreamer). On the base station, a web server without ROS passes both on to a browser. Read-only in AUTONOMOUS mode.</description>
   <maintainer email="todo@example.com">Rover team</maintainer>
   <license>TODO: License declaration</license>
 
@@ -24,6 +24,13 @@
   <exec_depend>python3-fastapi</exec_depend>
   <exec_depend>python3-uvicorn</exec_depend>
   <exec_depend>python3-wsproto</exec_depend>
+  <exec_depend>python3-yaml</exec_depend>
+  <!-- the video: gst-launch-1.0 (apt: gstreamer1.0-tools) with these plugins -->
+  <exec_depend>gstreamer1.0-plugins-base</exec_depend>
+  <exec_depend>gstreamer1.0-plugins-good</exec_depend>
+  <exec_depend>gstreamer1.0-plugins-bad</exec_depend>
+  <exec_depend>gstreamer1.0-plugins-ugly</exec_depend>
+  <exec_depend>gstreamer1.0-libav</exec_depend>
 
   <test_depend>python3-pytest</test_depend>
 

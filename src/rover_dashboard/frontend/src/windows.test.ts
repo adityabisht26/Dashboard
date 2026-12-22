@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { browserPhotoName, cameraWord, fileUrl, missingText, utcStamp } from './cameras';
+import { browserPhotoName, cameraWord, fileUrl, utcStamp, whyNoVideo } from './cameras';
 import { driver, duration, sizeText, described } from './format';
 import { PAGES, pageNamed } from './pages';
 import { ownWindow, pageUrl, plainClick, popupUrl, sectionOnly, sectionUrl } from './windows';
@@ -81,14 +81,16 @@ describe('the CAMERA page', () => {
     expect(fileUrl('../a b&c')).toBe('api/cameras/file?name=..%2Fa%20b%26c');
   });
 
-  it('says why a tile has no picture', () => {
-    const topic = '/cameras/cam4/image_raw/compressed';
-    expect(missingText('cam4', 'CAMERA 4', topic)).toBe(
-      'Waiting for a camera: the cameras node gives CAMERA 4 to the next USB camera it finds (topic /cameras/cam4/image_raw/compressed)',
-    );
-    expect(missingText('cam4', 'CAMERA 4', topic, { topic, hz: null, text: 'no camera' })).toContain(' · no camera');
-    expect(missingText('d455_video', 'D455 COLOUR', '')).toBe('No colour picture from the D455');
-    expect(missingText('drive_video', 'DRIVE CAMERA', '/webcam/image_raw/compressed')).toContain('is the cameras node running?');
+  it('says why a camera shows no picture, in the words of the end that knows', () => {
+    const here = { port: 5600, receiving: true, rx_fps: 0, rx_command: '', rx_text: '' };
+    expect(whyNoVideo(undefined)).toBe('no picture yet');
+    // the base station knows: no link, or nothing arriving on its UDP port
+    expect(whyNoVideo({ ...here, state: 'on', rx_text: 'no video: no link to the rover' })).toBe('no video: no link to the rover');
+    // else the rover knows: no camera, the encoder failed, still starting
+    expect(whyNoVideo({ ...here, state: 'no camera', text: 'no camera for this tile' })).toBe('NO CAMERA on the rover: no camera for this tile');
+    expect(whyNoVideo({ ...here, state: 'failed', text: 'the camera gives no picture' })).toBe('FAILED on the rover: the camera gives no picture');
+    expect(whyNoVideo({ ...here, state: 'on' })).toContain('waiting for the first picture');
+    expect(whyNoVideo(here)).toBe('no picture: the rover is not heard');
   });
 
   it('shows sizes and names the requests', () => {

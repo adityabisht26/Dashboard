@@ -18,7 +18,7 @@ def web_files():
 
 setup(
     name=package_name,
-    version='0.1.0',
+    version='0.2.0',
     packages=[package_name],
     data_files=[
         ('share/ament_index/resource_index/packages', ['resource/' + package_name]),
@@ -30,13 +30,15 @@ setup(
     zip_safe=True,
     maintainer='Rover team',
     maintainer_email='todo@example.com',
-    description='Live dashboard for the base station: backend on the rover, frontend in a browser.',
+    description='Mission dashboard: a ROS node on the rover, a web server on the base station, GStreamer video between them.',
     license='TODO: License declaration',
     tests_require=['pytest'],
     entry_points={
         'console_scripts': [
-            'dashboard_node = rover_dashboard.dashboard_node:main',
-            'dashboard_check = rover_dashboard.dashboard_check:main',
+            'rover_node = rover_dashboard.rover_node:main',         # on the rover
+            'gps_reader = rover_dashboard.gps_reader:main',         # on the rover: the GNSS receiver as NavSatFix
+            'base_server = rover_dashboard.base_server:main',       # on the base station
+            'link_check = rover_dashboard.link_check:main',         # what arrives from the rover, without a browser
         ],
     },
 )

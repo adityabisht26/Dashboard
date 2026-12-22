@@ -1,24 +1,20 @@
-"""The six cameras of the CAMERA page: what each tile shows, and the recordings and photos kept on the rover.
+"""The recordings and photos of the CAMERA page, kept on the rover.
 
-The tiles are fixed:
+The video the operator sees is H.264 and has lost detail on its way over the radio. What is kept here is the
+camera's own JPEG pictures at the camera's own size, as rover_node.py gets them from the camera's GStreamer
+pipeline (the D455's from its ROS topic): nothing is decoded or encoded again.
 
-    1    drive_video  the drive camera: its own JPEG pictures, as on the TRAVERSAL page
-    2    d455_video   the D455's colour camera: raw pictures, made into JPEG here
-    3-6  cam3 .. cam6 further USB cameras: their own JPEG pictures, published by rover_bringup's `cameras`
-                      node on /cameras/cam3 .. /cameras/cam6
-
-RECORD writes every picture of a camera that arrives into an AVI file of motion JPEG. A camera's own JPEG
-pictures go in as they came: nothing is decoded or encoded again (the D455's raw pictures are encoded once,
-at cameras.record_quality). AVI, because every player opens it (VLC, mpv, ffplay, Windows' own) and because it
-needs no library: AviWriter below writes it. A file is closed at 1 GiB and the next one begun (_2, _3 ...):
-some players read no further in this kind of AVI. An AVI has one frame rate: the rate written is the mean
-rate of the recording, so where the camera slowed down the video plays a little fast.
+RECORD writes every picture of a camera into an AVI file of motion JPEG. AVI, because every player opens it
+(VLC, mpv, ffplay, Windows' own) and because it needs no library: AviWriter below writes it. A file is closed
+at 1 GiB and the next one begun (_2, _3 ...): some players read no further in this kind of AVI. An AVI has one
+frame rate: the rate written is the mean rate of the recording, so where the camera slowed down the video
+plays a little fast.
 
 PHOTO keeps the newest picture of a camera, at most FRESH_S old, as a JPEG file.
 
-Each recording has a thread of its own that writes; the ROS callbacks only hand it the message. A disk slower
-than the camera drops pictures (counted) instead of holding up the callbacks. A recording stops by itself
-when the disk has less than cameras.min_free_gb left.
+Each recording has a thread of its own that writes. A disk slower than the camera drops pictures (counted)
+instead of holding anything up. A recording stops by itself when the disk has less than cameras.min_free_gb
+left.
 
 No ROS imports.
 """
@@ -30,7 +26,7 @@ import struct
 import threading
 import time
 
-from rover_dashboard import encoders
+from rover_dashboard import encoders, protocol
 
 FRESH_S = 1.0                   # a photo is of a picture at most this old
 SEGMENT_BYTES = 1 << 30         # a file of a recording is closed at this size and the next one begun
@@ -38,20 +34,19 @@ QUEUE_BYTES = 64 << 20          # pictures waiting for the disk; beyond this the
 CHECK_S = 2.0                   # a recording looks at the free space and writes its header this often
 FILES_SHOWN = 12
 
-# stream: (input of ros_side it is made from, kind of picture, label, start of the names of its files)
+# the six tiles: (video stream, label, start of the names of its files)
 TILES = (
-    ('drive_video', 'drive_image', 'jpeg', 'DRIVE CAMERA', 'drive'),
-    ('d455_video', 'colour_image', 'raw', 'D455 COLOUR', 'd455'),
-    ('cam3', 'cam3_image', 'jpeg', 'CAMERA 3', 'cam3'),
-    ('cam4', 'cam4_image', 'jpeg', 'CAMERA 4', 'cam4'),
-    ('cam5', 'cam5_image', 'jpeg', 'CAMERA 5', 'cam5'),
-    ('cam6', 'cam6_image', 'jpeg', 'CAMERA 6', 'cam6'),
+    ('drive_video', 'DRIVE CAMERA', 'drive'),
+    ('d455_video', 'D455 COLOUR', 'd455'),
+    ('cam3', 'CAMERA 3', 'cam3'),
+    ('cam4', 'CAMERA 4', 'cam4'),
+    ('cam5', 'CAMERA 5', 'cam5'),
+    ('cam6', 'CAMERA 6', 'cam6'),
 )
 STREAMS = tuple(tile[0] for tile in TILES)
-SOURCE = {tile[0]: tile[1] for tile in TILES}
-KIND = {tile[0]: tile[2] for tile in TILES}
-LABEL = {tile[0]: tile[3] for tile in TILES}
-PREFIX = {tile[0]: tile[4] for tile in TILES}
+assert STREAMS == protocol.VIDEO
+LABEL = {tile[0]: tile[1] for tile in TILES}
+PREFIX = {tile[0]: tile[2] for tile in TILES}
 _CAMERA = '(drive|d455|cam[3-6])'
 NAME = re.compile(r'^(?:%s_\d{8}_\d{6}_\d{3}Z(?:_\d+)?\.avi|photo_%s_\d{8}_\d{6}_\d{3}Z\.jpg)$' % (_CAMERA, _CAMERA))
 TYPES = {'.avi': 'video/x-msvideo', '.jpg': 'image/jpeg'}
@@ -154,23 +149,12 @@ class AviWriter:
         self.file.close()
 
 
-def jpeg_of(kind, message, quality):
-    """The picture of a message as JPEG bytes: as the camera made it, or encoded here from a raw image."""
-    if kind == 'raw':
-        image = encoders.picture(message.height, message.width, message.encoding, message.step, message.data)
-        return encoders.jpeg(image, image.shape[0], quality)[0]
-    data = bytes(message.data)
-    if data[:2] != b'\xff\xd8':
-        raise ValueError('not a JPEG picture')
-    return data
-
-
 class Recording:
-    """One camera being recorded: put() hands over the messages, a thread of its own writes them."""
+    """One camera being recorded: put() hands over its JPEG pictures, a thread of its own writes them."""
 
-    def __init__(self, folder, stream, quality, min_free, free=free_bytes, wall=time.time, clock=time.monotonic,
+    def __init__(self, folder, stream, min_free, free=free_bytes, wall=time.time, clock=time.monotonic,
                  segment_bytes=SEGMENT_BYTES, queue_bytes=QUEUE_BYTES):
-        self.folder, self.stream, self.kind, self.quality = folder, stream, KIND[stream], quality
+        self.folder, self.stream = folder, stream
         self.min_free, self.free, self.clock = min_free, free, clock
         self.segment_bytes, self.queue_bytes = segment_bytes, queue_bytes
         self.base = '%s_%s' % (PREFIX[stream], stamp_utc(wall()))
@@ -186,13 +170,13 @@ class Recording:
         self.thread = threading.Thread(target=self.run, name='record ' + stream, daemon=True)
         self.thread.start()
 
-    def put(self, message, size, at):
-        """A message of the camera, `size` bytes of picture, arrived at `at`. ROS thread: nothing is written."""
+    def put(self, data, at):
+        """A JPEG picture of the camera that arrived at `at`. Nothing is written here: the thread does."""
         with self.condition:
             if not self.running:
                 return
-            self.pending.append((message, size, at))
-            self.pending_bytes += size
+            self.pending.append((data, len(data), at))
+            self.pending_bytes += len(data)
             while self.pending_bytes > self.queue_bytes and len(self.pending) > 1:
                 self.pending_bytes -= self.pending.popleft()[1]
                 self.dropped += 1
@@ -219,10 +203,8 @@ class Recording:
         self.writer = AviWriter(os.path.join(self.folder, name))
         self.files.append(name)
 
-    def write(self, message, at):
-        try:
-            data = jpeg_of(self.kind, message, self.quality)
-        except ValueError:
+    def write(self, data, at):
+        if data[:2] != b'\xff\xd8':                 # not a JPEG picture
             self.broken += 1
             return
         if self.writer is None or self.writer.written + 8 + len(data) > self.segment_bytes:
@@ -291,10 +273,10 @@ class Recording:
 class Cameras:
     """The recordings and photos of all six tiles."""
 
-    def __init__(self, folder, quality=90, min_free_gb=2.0, free=free_bytes, wall=time.time, clock=time.monotonic):
+    def __init__(self, folder, min_free_gb=2.0, free=free_bytes, wall=time.time, clock=time.monotonic):
         self.shown_folder = folder
         self.folder = os.path.abspath(os.path.expanduser(folder))
-        self.quality, self.min_free = int(quality), float(min_free_gb) * 1e9
+        self.min_free = float(min_free_gb) * 1e9
         self.free, self.wall, self.clock = free, wall, clock
         self.recordings, self.finished, self.photos = {}, {}, {}
         self.lock = threading.Lock()
@@ -307,16 +289,16 @@ class Cameras:
                 del self.recordings[stream]
 
     def recording(self):
-        """The streams being recorded: their input has to stay subscribed."""
+        """The streams being recorded: their cameras have to stay switched on."""
         with self.lock:
             self.tidy()
             return list(self.recordings)
 
-    def on_frame(self, key, message, now):
-        """Every message of a camera input (ROS thread): handed to its recording, if there is one."""
-        for stream, recording in list(self.recordings.items()):
-            if SOURCE[stream] == key:
-                recording.put(message, len(message.data), now)
+    def on_jpeg(self, stream, data, now):
+        """Every JPEG picture of a camera: handed to its recording, if there is one."""
+        recording = self.recordings.get(stream)
+        if recording is not None:
+            recording.put(data, now)
 
     def start(self, stream):
         """Start recording a camera. Returns the name of its first file; LookupError if it cannot."""
@@ -328,8 +310,7 @@ class Cameras:
             if free is not None and free < self.min_free:
                 raise LookupError('the disk has %.1f GB left, less than cameras.min_free_gb (%.1f GB)'
                                   % (free / 1e9, self.min_free / 1e9))
-            recording = Recording(self.folder, stream, self.quality, self.min_free, self.free, self.wall,
-                                  self.clock)
+            recording = Recording(self.folder, stream, self.min_free, self.free, self.wall, self.clock)
             self.recordings[stream] = recording
             return recording.base + '.avi'
 
@@ -348,15 +329,13 @@ class Cameras:
             self.finished[stream] = summary
         return summary
 
-    def photo(self, stream, message, age_s):
-        """The newest picture of a camera as a JPEG file: (name, bytes, width, height). LookupError if there is
+    def photo(self, stream, data, age_s):
+        """The newest JPEG picture of a camera as a file: (name, bytes, width, height). LookupError if there is
         no picture of the last FRESH_S."""
-        if message is None or age_s is None or age_s > FRESH_S:
+        if data is None or age_s is None or age_s > FRESH_S:
             raise LookupError('no picture from the %s in the last second' % LABEL[stream])
-        try:
-            data = jpeg_of(KIND[stream], message, self.quality)
-        except ValueError as exc:
-            raise LookupError('the newest picture of the %s cannot be kept: %s' % (LABEL[stream], exc))
+        if data[:2] != b'\xff\xd8':
+            raise LookupError('the newest picture of the %s is not a JPEG picture' % LABEL[stream])
         os.makedirs(self.folder, exist_ok=True)
         name = 'photo_%s_%s.jpg' % (PREFIX[stream], stamp_utc(self.wall()))
         path = os.path.join(self.folder, name)
@@ -421,9 +400,9 @@ class Cameras:
         return {
             'folder': self.shown_folder, 'free_gb': round(free / 1e9, 1) if free is not None else None,
             'min_free_gb': round(self.min_free / 1e9, 1),
-            'tiles': [{'stream': stream, 'label': label, 'kind': kind, 'source': sources.get(stream),
+            'tiles': [{'stream': stream, 'label': label, 'kind': 'jpeg', 'source': sources.get(stream),
                        'recording': recordings.get(stream), 'last': finished.get(stream), 'photo': photos.get(stream)}
-                      for stream, _, kind, label, _ in TILES],
+                      for stream, label, _ in TILES],
             'files': files, 'count': count, 'bytes': total,
         }
 

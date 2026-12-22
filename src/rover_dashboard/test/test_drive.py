@@ -156,6 +156,22 @@ def test_the_read_outs_are_those_of_rover_controls_dashboard():
     assert t['link'] == 'LINK LOST' and t['wheels'][0][1] is None and t['armed'] is False
 
 
+def test_a_teensy_on_ethernet_is_not_called_usb():
+    rover, clock = made()
+    rover.on_status('B CLOSED 0.0 -1.0 192.168.50.136:8888')    # VYOMI's bridge on 2026-12-22, the Teensy silent
+    t = rover.telemetry()
+    assert (t['link'], t['transport'], t['port']) == ('NOT CONNECTED', 'ETHERNET DOWN', '192.168.50.136:8888')
+    rover.on_status('B OK 10.0 2.0 192.168.50.136:8888')
+    rover.on_status(teensy('DISARMED'))
+    t = rover.telemetry()
+    assert (t['link'], t['transport']) == ('CONNECTED', 'ETHERNET UP')
+    usb, clock = made()
+    usb.on_status('B CLOSED 0.0 -1.0 /dev/ttyACM0')
+    assert usb.telemetry()['transport'] == 'USB SERIAL DOWN'
+    usb.on_status('B CLOSED 0.0 -1.0 /dev/serial/by-path/pci-0000:00:14.0-usb-0:1:1.0')
+    assert usb.telemetry()['transport'] == 'USB SERIAL DOWN'
+
+
 def test_the_browser_that_drove_going_away_stops_and_disarms():
     rover, clock = made()
     rover.arm(A, True)

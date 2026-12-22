@@ -9,10 +9,10 @@
 
 Vectorised NumPy and OpenCV, no loops over pixels or points, no ROS imports: the callers hand in arrays.
 """
-import struct
-
 import cv2
 import numpy as np
+
+from rover_dashboard.gst import jpeg_size
 
 UNKNOWN = 255                   # a grid cell without a value, in the PNG of a grid
 
@@ -55,30 +55,6 @@ def jpeg(image, height, quality):
     if not done:
         raise ValueError('the picture could not be encoded')
     return data.tobytes(), {'w': int(small.shape[1]), 'h': int(small.shape[0])}
-
-
-def jpeg_size(data):
-    """(width, height) of a JPEG read from its header, or None. Nothing is decoded."""
-    data = bytes(data[:65536]) if len(data) > 65536 else bytes(data)
-    if data[:2] != b'\xff\xd8':
-        return None
-    position = 2
-    while position + 9 < len(data):
-        if data[position] != 0xff:
-            return None
-        marker = data[position + 1]
-        if marker == 0xff:                          # fill byte
-            position += 1
-            continue
-        if 0xd0 <= marker <= 0xd9 or marker == 0x01:        # markers without a length
-            position += 2
-            continue
-        length = struct.unpack_from('>H', data, position + 2)[0]
-        if 0xc0 <= marker <= 0xcf and marker not in (0xc4, 0xc8, 0xcc):
-            height, width = struct.unpack_from('>HH', data, position + 5)
-            return width, height
-        position += 2 + length
-    return None
 
 
 def jpeg_again(data, height, quality):

@@ -7,9 +7,16 @@ import type { Mode, Status } from '../link/types';
 import { Panel, Toggle } from '../widgets/basics';
 
 const TEXT: Record<string, string> = {
-  budget_bps: 'BUDGET FOR ALL BROWSERS (bit/s)',
-  'jpeg.height': 'PICTURE HEIGHT (pixels)',
-  'jpeg.quality': 'JPEG QUALITY',
+  'drive_video.height': 'DRIVE CAMERA: HEIGHT OF THE VIDEO (pixels)',
+  'drive_video.kbps': 'DRIVE CAMERA: BITRATE (kbit/s)',
+  'rate.drive_video': 'DRIVE CAMERA: PICTURES PER SECOND',
+  'cameras.height': 'OTHER CAMERAS: HEIGHT OF THE VIDEO (pixels)',
+  'cameras.kbps': 'OTHER CAMERAS: BITRATE EACH (kbit/s)',
+  'cameras.fps': 'OTHER CAMERAS: PICTURES PER SECOND',
+  'jpeg.height': 'MAPPING PICTURES: HEIGHT (pixels)',
+  'jpeg.quality': 'MAPPING PICTURES: JPEG QUALITY',
+  'depth.decimation': 'DEPTH PICTURE: DECIMATION (1 = off)',
+  'depth.speckle_px': 'DEPTH PICTURE: SPECKLE (pixels, 0 = off)',
   'detector.confidence': 'DETECTOR: LOWEST SCORE',
   'detector.annotated_rate_hz': 'DETECTOR: PICTURES PER SECOND',
 };
@@ -56,13 +63,13 @@ export function Controls({ status }: { status?: Status }) {
           </div>
           <div className="note">AUTONOMOUS is left on the rover only: its mission software, or `ros2 param set /rover_dashboard mode TELEOP`.</div>
         </Panel>
-        <Panel title="STREAMS FROM THE ROVER" right="what the rover sends to this browser">
+        <Panel title="STREAMS FROM THE ROVER" right="what this browser gets; the rover sends a stream while any browser has it on">
           {(hello?.switchable ?? []).map((name) => {
             const outlet = outlets[name];
             return (
               <div className="controls-row" key={name}>
                 <Toggle label={name.toUpperCase().replace('_', ' ')} on={outlet?.on ?? false} disabled={locked || !outlet} onChange={(on) => ask({ t: 'streams', set: { [name]: on } })} hint={locked ? 'read-only in AUTONOMOUS' : ''} />
-                <span className="note">{outlet?.on ? `${kbit(outlet.bps)} · ${fixed(outlet.fps, 1)} per s${outlet.held_budget + outlet.held_link ? ` · ${outlet.held_budget + outlet.held_link} held back` : ''}` : 'off'}</span>
+                <span className="note">{outlet?.on ? `${kbit(outlet.bps)} · ${fixed(outlet.fps, 1)} per s` : 'off'}</span>
               </div>
             );
           })}
@@ -77,7 +84,7 @@ export function Controls({ status }: { status?: Status }) {
         </Panel>
       </div>
       <div className="column">
-        <Panel title="LINK AND PICTURES" right="rover-side settings">
+        <Panel title="VIDEO, PICTURES AND RATES" right="rover-side settings; a change of the video starts it again">
           {Object.entries(hello?.settings ?? {}).map(([name, limits]) => (
             <Setting key={name} name={name} limits={limits} current={status?.settings[name]} locked={locked} kind="setting" />
           ))}

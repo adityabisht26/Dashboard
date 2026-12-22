@@ -379,7 +379,7 @@ export function Abex({ status, now }: { status?: Status; now: number }) {
     <div className="grid-abex">
       <div className="stage">
         <div className="abex-video" ref={stage}>
-          <VideoCanvas stream="drive_video" label="DRIVE CAMERA" now={now} outlet={status?.link.streams.drive_video} topic={hello?.topics?.drive_video} locked={locked}>
+          <VideoCanvas stream="drive_video" label="DRIVE CAMERA" now={now} outlet={status?.link.streams.drive_video} video={status?.video?.drive_video} locked={locked}>
             <div className="abex-strip">
               <DriveStrip drive={drive} you={hello?.you} reply={reply} />
             </div>

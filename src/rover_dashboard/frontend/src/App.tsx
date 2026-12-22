@@ -82,34 +82,30 @@ export function App() {
   }, [hello?.title, page, section]);
 
   const open = state.phase === 'open';
-  const silent = open && !status;
-  const used = status ? status.link.bps / status.link.budget_bps : 0;
+  const rover = status?.link.rover;
   return (
     <div className="app">
       <header className="top">
         <span className="title">{hello?.title ?? 'ROVER'}</span>
         {section && <span className="section-name">{page}</span>}
-        <Badge state={open ? (silent ? 'warning' : 'connected') : state.phase === 'connecting' ? 'warning' : 'disconnected'}>
-          {open ? (silent ? 'NO STATUS' : 'CONNECTED') : state.phase === 'connecting' ? 'CONNECTING' : 'DISCONNECTED'}
-        </Badge>
-        {!open && state.phase === 'lost' && <span className="top-item tone-bad">link lost {fixed((now - state.since) / 1000, 0)} s ago · trying again</span>}
+        {open && rover ? (
+          <Badge state={rover.connected ? 'connected' : 'disconnected'}>{rover.connected ? 'ROVER LINKED' : 'NO ROVER LINK'}</Badge>
+        ) : (
+          <Badge state={open ? 'warning' : state.phase === 'connecting' ? 'warning' : 'disconnected'}>
+            {open ? 'NO STATUS' : state.phase === 'connecting' ? 'CONNECTING' : 'BASE STATION PROGRAM NOT RUNNING'}
+          </Badge>
+        )}
+        {!open && state.phase === 'lost' && <span className="top-item tone-bad">this page lost the base station program {fixed((now - state.since) / 1000, 0)} s ago · trying again</span>}
         <span className="top-item">
           MODE <b className={status?.mode === 'AUTONOMOUS' ? 'tone-warn' : ''}>{status?.mode ?? '—'}</b>
         </span>
         {!section && (
           <>
-            <span className="top-item">
-              ROUND TRIP <b className={state.rtt !== null && state.rtt > 500 ? 'tone-warn' : ''}>{state.rtt === null ? '—' : fixed(state.rtt, 0) + ' ms'}</b>
+            <span className="top-item" title="A ping from the base station to the rover and back, over the radio">
+              ROUND TRIP <b className={rover?.rtt_ms != null && rover.rtt_ms > 500 ? 'tone-warn' : ''}>{rover?.rtt_ms == null ? '—' : fixed(rover.rtt_ms, 0) + ' ms'}</b>
             </span>
-            <span className="top-item">
-              ARRIVING <b>{open ? kbit(state.bps) : '—'}</b>
-            </span>
-            <span className="top-item budget" title="what the rover sends to all browsers, of its budget">
-              BUDGET
-              <span className="bar">
-                <span className={used > 0.9 ? 'bar-warn' : ''} style={{ width: `${Math.min(100, used * 100)}%` }} />
-              </span>
-              <b>{status ? `${kbit(status.link.bps)} / ${kbit(status.link.budget_bps)}` : '—'}</b>
+            <span className="top-item" title="Telemetry arriving from the rover (the video comes beside it, see DIAGNOSTICS)">
+              TELEMETRY <b>{rover?.connected ? kbit(rover.bps) : '—'}</b>
             </span>
           </>
         )}
@@ -138,6 +134,11 @@ export function App() {
           )}
         </span>
       </header>
+      {open && rover && !rover.connected && (
+        <div className="banner banner-bad" role="alert">
+          NO LINK TO THE ROVER ({rover.address}) · {rover.text}
+        </div>
+      )}
       {status?.health?.unheard && (
         <div className="banner banner-bad" role="alert">
           THE DASHBOARD RECEIVES NOTHING FROM THE ROVER'S NODES · {status.health.unheard}

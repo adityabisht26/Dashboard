@@ -1,8 +1,9 @@
-// The one WebSocket to the rover. Frames in, requests out, and what the link is like.
+// The one WebSocket to the base station program (base_server.py), which holds the link to the rover.
+// Frames in, requests out. A request about the rover is passed on to it; its answer comes back here.
 //
-// Every 500 ms a ping goes out with the number of bytes that have arrived; the answer gives the round-trip
-// time, and the byte count tells the backend how much is still on its way, so that it does not pile more
-// onto a link that is slower than the budget. The ping is the only request the rover acts on in AUTONOMOUS.
+// Every 500 ms a ping goes out: the base station answers it itself, so `rtt` here is the way to the base
+// station program (next to nothing on the same computer). The round trip to the rover is in the status:
+// status.link.rover.rtt_ms.
 
 import { described } from '../format';
 import { decodeFrame, type Frame } from './protocol';

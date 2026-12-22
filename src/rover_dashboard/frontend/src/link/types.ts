@@ -1,4 +1,4 @@
-// What the JSON streams carry: see rover_dashboard/ros_side.py and server.py.
+// What the JSON streams carry: see rover_dashboard/rover_node.py (the rover) and base_server.py (the base station).
 
 export type State = 'connected' | 'warning' | 'error' | 'disconnected';
 export type Mode = 'TELEOP' | 'RECON' | 'AUTONOMOUS';
@@ -15,8 +15,10 @@ export interface Hello {
   frames: { base_frame: string; odom_frame: string; map_frame: string; camera_frame: string };
   /** topics the TRAVERSAL and ABEX pages name */
   topics?: { drive_video: string; gps: string; cmd_vel: string };
-  /** this browser as the rover knows it (address:port): the driver in the drive telemetry is one of these */
+  /** this browser as the rover knows it: the driver in the drive telemetry is one of these */
   you?: string;
+  /** address:port of the rover's link, as the base station was started with it */
+  rover?: string;
   /** the six tiles of the CAMERA page, in their order */
   cameras?: CameraTile[];
 }
@@ -56,13 +58,48 @@ export interface Health {
   unheard?: string; // not empty: the backend receives nothing from the nodes that are there
 }
 
+/** One stream as this browser gets it. */
 export interface OutletStatus {
   on: boolean;
   bps: number;
   fps: number;
-  held_budget: number;
-  held_link: number;
-  cap: number | null;
+  cap: number | null; // most frames per second the rover sends of it (its rate.<stream>); null for video
+}
+
+/** The base station's connection to the rover (base_server.py). */
+export interface RoverLink {
+  connected: boolean;
+  address: string;
+  text: string; // 'connected', or in words why not and what to look at
+  attempts: number;
+  connected_s: number | null;
+  rtt_ms: number | null; // round trip of a ping to the rover
+  status_age_s: number | null;
+  bps: number; // telemetry arriving from the rover
+}
+
+/** One camera's video: what the rover says of it, and how it arrives at the base station. */
+export interface VideoState {
+  // the rover's half (absent while the rover is not heard)
+  state?: 'off' | 'starting' | 'on' | 'failed' | 'waiting' | 'no camera';
+  text?: string;
+  source?: string;
+  name?: string;
+  encoder?: string;
+  camera_fps?: number;
+  camera_size?: [number, number] | null;
+  height?: number | null;
+  fps?: number | null;
+  kbps?: number | null;
+  to?: string;
+  command?: string; // the GStreamer command the rover runs for it
+  tried?: Record<string, string>; // encoders that did not work on the rover, and why
+  // the base station's half
+  port: number;
+  receiving: boolean;
+  rx_fps: number;
+  rx_command: string;
+  rx_text: string; // not empty: what is wrong, in words
 }
 
 export interface Status {
@@ -73,16 +110,14 @@ export interface Status {
   read_only: boolean;
   health: Health | null;
   link: {
-    budget_bps: number;
-    bps: number;
+    rover: RoverLink;
     clients: number;
-    backlog: number; // bytes sent to this browser and not yet reported as arrived
-    waiting_s: number; // how long the oldest of them has been on its way
-    wait_limit_s: number; // beyond this the rover sends this browser the overview only
     streams: Record<string, OutletStatus>;
   };
   settings: Record<string, number>;
   audit: { written: number; lost: number; problem: string };
+  video: Record<string, VideoState>;
+  rover?: { host: string; version: string; uptime_s: number; bases: string[]; telemetry_bps: number };
 }
 
 export interface NodeReport {

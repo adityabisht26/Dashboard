@@ -47,6 +47,22 @@ function ModeView({ status }: { status?: Status }) {
   );
 }
 
+/** The base station's link to the rover: is it up, how fast, and in words what is wrong when it is not. */
+export function RoverLinkRows({ status }: { status?: Status }) {
+  const rover = status?.link.rover;
+  if (!rover) return <div className="note">No status from the base station program.</div>;
+  return (
+    <>
+      <Readout label="ROVER" value={`${rover.address} · ${rover.connected ? `linked for ${duration(rover.connected_s ?? 0)}` : 'NOT LINKED'}`} tone={rover.connected ? '' : 'tone-bad'} />
+      {!rover.connected && <div className="note tone-bad">{rover.text}</div>}
+      <Readout label="ROUND TRIP" value={rover.rtt_ms === null ? '—' : `${fixed(rover.rtt_ms, 0)} ms`} tone={rover.rtt_ms !== null && rover.rtt_ms > 500 ? 'tone-warn' : ''} />
+      <Readout label="TELEMETRY FROM THE ROVER" value={rover.connected ? kbit(rover.bps) : '—'} />
+      <Readout label="ROVER'S STATUS" value={rover.status_age_s === null ? 'never heard' : `${fixed(rover.status_age_s, 1)} s old`} tone={rover.status_age_s !== null && rover.status_age_s > 3 ? 'tone-bad' : ''} />
+      <Readout label="BROWSERS CONNECTED" value={status.link.clients} />
+    </>
+  );
+}
+
 export function Overview({ status, now }: { status?: Status; now: number }) {
   const obstacles = useLive<Obstacles>('obstacles', now)?.payload;
   const objects = useLive<Objects>('objects', now, 6000)?.payload;
@@ -100,10 +116,7 @@ export function Overview({ status, now }: { status?: Status; now: number }) {
           </table>
         </Panel>
         <Panel title="LINK">
-          <Readout label="SENT TO ALL BROWSERS" value={status ? `${kbit(status.link.bps)} of ${kbit(status.link.budget_bps)}` : '—'} />
-          <Readout label="ON ITS WAY TO THIS BROWSER" value={status ? `${Math.round(status.link.backlog / 1024)} kB · ${fixed(status.link.waiting_s, 1)} s` : '—'} tone={status && status.link.waiting_s > status.link.wait_limit_s ? 'tone-warn' : ''} />
-          {status && status.link.waiting_s > status.link.wait_limit_s && <div className="note tone-warn">The link is slower than what is sent: pictures and data wait, the overview still comes.</div>}
-          <Readout label="BROWSERS CONNECTED" value={status?.link.clients ?? '—'} />
+          <RoverLinkRows status={status} />
         </Panel>
       </div>
     </div>

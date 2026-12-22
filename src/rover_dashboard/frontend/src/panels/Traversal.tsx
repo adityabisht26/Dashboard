@@ -13,6 +13,7 @@ import { VideoCanvas } from '../widgets/VideoCanvas';
 
 const HEIGHTS = [1080, 720, 480];
 const RATES = [30, 15, 5];
+const BITRATES = [500, 1000, 1500, 3000, 6000]; // kbit/s
 const MAP_SIZES = ['small', 'large', 'off'] as const;
 type MapSize = (typeof MAP_SIZES)[number];
 
@@ -20,6 +21,7 @@ export function Traversal({ status, now }: { status?: Status; now: number }) {
   const hello = useHello();
   const stage = useRef<HTMLDivElement>(null);
   const [map, setMap] = useStored<MapSize>('dashboard.traversal.map', 'small');
+  const [fill, setFill] = useStored<boolean>('dashboard.traversal.fill', true);
   const nextMap = () => setMap(MAP_SIZES[(MAP_SIZES.indexOf(map) + 1) % MAP_SIZES.length]);
   const { drive, reply, connected, locked, arm, speed } = useDrive(status, now, stage, nextMap);
   const gps = useLive<Gps>('gps', now, 5000)?.payload;
@@ -27,17 +29,28 @@ export function Traversal({ status, now }: { status?: Status; now: number }) {
   usePageStreams(['drive_video', 'drive', 'gps'], ['drive_video'], status);
   const height = status?.settings['drive_video.height'];
   const rate = status?.settings['rate.drive_video'];
+  const kbps = status?.settings['drive_video.kbps'];
   const set = (name: string, value: number) => void ask({ t: 'setting', name, value });
   return (
     <div className="traversal" ref={stage}>
-      <VideoCanvas stream="drive_video" label="DRIVE CAMERA" now={now} outlet={status?.link.streams.drive_video} topic={hello?.topics?.drive_video} locked={locked}>
+      <VideoCanvas stream="drive_video" label="DRIVE CAMERA" now={now} outlet={status?.link.streams.drive_video} video={status?.video?.drive_video} locked={locked} fill={fill}>
         <div className="trav-bar">
-          <span title="Height of the pictures sent: a taller picture from the camera is shrunk on the rover">
+          <span title="Height of the video the rover sends (H.264): a taller picture from the camera is shrunk on the rover">
             VIDEO <Choice options={HEIGHTS} value={height ?? 0} onChange={(value) => set('drive_video.height', value)} unit="p" />
           </span>
-          <span title="Most pictures per second sent to each browser">
+          <span title="Pictures per second of the video">
             RATE <Choice options={RATES} value={rate ?? 0} onChange={(value) => set('rate.drive_video', value)} />
           </span>
+          <span title="What the video takes of the radio link, kbit/s: lower when the link is weak, higher for a finer picture">
+            KBIT/S <Choice options={BITRATES} value={kbps ?? 0} onChange={(value) => set('drive_video.kbps', value)} />
+          </span>
+          <button
+            type="button"
+            onClick={() => setFill(!fill)}
+            title="FILL: the picture covers the whole page, without black beside it; where its shape differs from the window's, a strip is cut off at its edges (top and bottom in a wide window). FIT: all of the picture, with black beside it"
+          >
+            PICTURE {fill ? 'FILL' : 'FIT'}
+          </button>
           <button type="button" onClick={nextMap} title="M">
             MAP {map.toUpperCase()}
           </button>

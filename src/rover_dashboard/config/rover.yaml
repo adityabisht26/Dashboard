@@ -1,0 +1,215 @@
+# Settings of the rover's half of the dashboard (rover_node), read once when it starts.
+# Plain YAML, one name per line. To change one, edit this file or give a file of your own that holds only the
+# lines that differ:    ros2 launch rover_dashboard rover.launch.py config:=/path/to/mine.yaml
+# The values in force are printed with:    ros2 run rover_dashboard rover_node --show-config
+
+title: 'VYOMI'
+
+# ---- the link to the base station --------------------------------------------------------------------------
+# The base station connects to this TCP port of the rover. Telemetry goes out on it, requests come in.
+# The video does not use it: it goes as H.264 over UDP to the base station that connected, on the ports the
+# base station names (5600 .. 5605 unless it was started with another --video-port).
+link.host: '0.0.0.0'
+link.port: 5500
+
+# Mission mode at start: TELEOP, RECON or AUTONOMOUS. In AUTONOMOUS the rover acts on nothing a browser asks.
+# The way out of AUTONOMOUS is on the rover:  ros2 param set /rover_dashboard mode TELEOP   (or mode_topic)
+mode: 'TELEOP'
+mode_topic: '/mission/mode'
+
+# ---- cameras and video -------------------------------------------------------------------------------------
+# Where each tile's pictures come from:
+#   auto                    the next USB camera that is not a RealSense, in the order of /dev/video numbers
+#   /dev/video2             that camera (better: its name under /dev/v4l/by-id/, which stays the same after a replug)
+#   raw:/dev/video2         a camera that cannot make JPEG pictures itself (rare)
+#   topic:/some/image       a ROS topic: sensor_msgs/Image, or CompressedImage when the name ends in /compressed
+#   test                    a moving test picture: tries the whole chain without a camera
+#   off                     no camera for this tile
+camera.drive_video: 'auto'
+camera.d455_video: 'topic:/camera/camera/color/image_raw'
+camera.cam3: 'auto'
+camera.cam4: 'auto'
+camera.cam5: 'auto'
+camera.cam6: 'auto'
+# What the USB cameras are asked for. One camera can have its own, e.g.  camera.cam3.size: '640x480'
+# (its modes:  v4l2-ctl -d /dev/video0 --list-formats-ext)
+camera.size: '1280x720'
+camera.fps: 30
+# JPEG quality of the pictures made from a raw ROS image (for the video, photos and recordings of that tile)
+camera.topic_quality: 90
+
+# H.264 encoder: auto tries, in this order, what this computer has: jetson (hardware JPEG decoder and hardware
+# encoder), jetson-cpu-decode, x264 (software; a Jetson Orin Nano has no hardware encoder). Or name one.
+video.encoder: 'auto'
+video.keyframe_s: 1.0           # a whole picture this often: after lost packets the video is right again by then
+
+# The drive camera as it is sent: height (pixels), bitrate (kbit/s), pictures per second. Set from the page too.
+drive_video.height: 720
+drive_video.kbps: 1500
+rate.drive_video: 30
+# The other cameras (D455 and cameras 3 to 6)
+cameras.height: 480
+cameras.kbps: 800
+cameras.fps: 15
+
+# RECORD and PHOTO of the CAMERA page keep the cameras' own JPEG pictures here, on the rover
+cameras.folder: '~/rover_ws/recordings'
+cameras.min_free_gb: 2.0
+
+# ---- telemetry: most frames per second of each stream -------------------------------------------------------
+rate.status: 2.0
+rate.drive: 10.0
+rate.manipulator: 10.0
+rate.poses: 5.0
+rate.obstacles: 5.0
+rate.objects: 2.0
+rate.mapping: 2.0
+rate.gps: 1.0
+rate.science: 2.0
+rate.cameras: 1.0
+rate.diagnostics: 1.0
+rate.costmap: 2.0
+rate.terrain_grid: 2.0
+rate.photo: 2.0
+rate.detections: 5.0
+rate.rgb: 5.0
+rate.depth: 5.0
+rate.map_grid: 0.5
+rate.global_costmap: 0.5
+rate.map_cloud: 0.2
+
+# ---- pictures that travel with the telemetry (MAPPING page) -------------------------------------------------
+jpeg.height: 480
+jpeg.quality: 50
+photo.side: 320
+# The depth picture: Intel's filters in their order (depth_picture.py). decimation 1 = off; hole filling off,
+# left, nearest or farthest; scale dynamic (colours spread over the depths in view) or fixed (min_m .. max_m)
+depth.unit_m: 0.001
+depth.speckle_px: 20
+depth.decimation: 2
+depth.spatial: true
+depth.spatial_alpha: 0.5
+depth.spatial_delta: 20
+depth.spatial_iterations: 2
+depth.temporal: true
+depth.temporal_alpha: 0.4
+depth.temporal_delta: 20
+depth.temporal_persistence: 3
+depth.hole_filling: 'nearest'
+depth.scale: 'dynamic'
+depth.min_m: 0.0
+depth.max_m: 6.0
+depth.colour_map: 'jet'
+cloud.points: 5000
+no_go.cell_m: 0.1
+mapping.max_cells: 800
+mapping.cloud_points: 20000
+mapping.path_points: 400
+
+# ---- driving from the TRAVERSAL and ABEX pages (drive.py, with rover_control's vehicle model) ---------------
+drive.enabled: true
+drive.file: ''
+drive.cmd_vel_topic: '/cmd_vel'
+drive.arm_topic: '/teensy/arm'
+drive.status_topic: '/teensy/status'
+drive.rate_hz: 30.0
+drive.hold_s: 0.5               # dead man: no keys from the browser for this long stops the rover
+drive.speed: 1.0
+drive.curve: 0.65
+drive.accel: 0.6
+drive.coast: 0.5
+drive.brake: 1.6
+
+# ---- the robot arm (ARM page, manipulator.py). Nothing is published until arm.joints names the joints, e.g.
+#   arm.joints: ['base', 'shoulder', 'elbow', 'wrist_pitch', 'wrist_roll', 'gripper']
+arm.enabled: true
+arm.joints: []
+arm.command_topic: '/arm/joint_jog'
+arm.state_topic: '/arm/joint_states'
+arm.rate_hz: 20.0
+arm.hold_s: 0.5
+arm.ramp_s: 0.3
+arm.level: 2
+
+# ---- GNSS. gps_reader reads the receiver's serial port (read only) and publishes gps_topic; the map of the
+# dashboard reads gps_topic, whoever publishes it.
+#   gps.port   auto = the USB serial device that names itself a GNSS receiver (u-blox, GPS or GNSS in its name
+#              under /dev/serial/by-id). Or a path: /dev/serial/by-id/..., /dev/ttyACM0, /dev/ttyTHS1 (the UART)
+#              Or airos://192.168.50.185 : the GPS inside a Ubiquiti airOS radio (a Rocket Prism), asked over
+#              the radio's web interface with the read-only login of gps.airos_login
+#   gps.baud   0 = found by trying the usual speeds; else 4800 .. 460800
+#   gps.airos_login   a file on the rover, outside the repository, with one line:  username password
+#              (a Read-Only Account of the radio: its airOS page, System, System Accounts)
+# What a receiver sends, without ROS topics:  ros2 run rover_dashboard gps_reader --listen /dev/ttyACM0
+gps.port: 'auto'
+gps.baud: 0
+gps.frame: 'gps'
+gps.airos_login: '~/.rover_radio_login'
+gps.airos_period_s: 1.0
+# Places for the map, as "name, latitude, longitude", e.g.  map.targets: ['Delivery A, 28.6139010, 77.2090010']
+gps_topic: '/gps/fix'
+gps.spacing_m: 1.0
+gps.track_points: 600
+map.targets: []
+
+# ---- ABEx records (science.py): "key | label | topic | type | unit [| required]". The topics are placeholders
+science.folder: '~/rover_ws/abex'
+science.channels:
+  - 'soil_temperature | Sub-surface temperature | /science/soil/temperature | temperature | °C | required'
+  - 'soil_humidity | Soil humidity | /science/soil/humidity | humidity | % | required'
+  - 'soil_ph | Soil pH | /science/soil/ph | float32 | pH | required'
+  - 'air_pressure | Atmospheric pressure | /science/air/pressure | pressure | hPa | required'
+  - 'air_temperature | Air temperature | /science/air/temperature | temperature | °C'
+  - 'air_humidity | Air humidity | /science/air/humidity | humidity | %'
+  - 'sample_depth | Sampling depth | /science/sample/depth | range | cm'
+  - 'sample_mass | Sample mass | /science/sample/mass | float32 | g'
+science.panorama_interval_s: 1.0
+science.panorama_frames: 36
+science.stitch_width: 1280
+
+# ---- Connected / Warning / Error / Disconnected -------------------------------------------------------------
+health.warn_share: 0.8
+health.stale_s: 1.0
+health.lost_s: 5.0
+
+# ---- topics that are always read, and the rate expected of each (Hz; 0 = sent on change) --------------------
+colour_info_topic: '/camera/camera/color/camera_info'
+depth_info_topic: '/camera/camera/depth/camera_info'
+terrain_obstacles_topic: '/perception/terrain/obstacles'
+detections_topic: '/perception/detections_2d'
+objects_3d_topic: '/perception/objects_3d'
+markers_topic: '/perception/markers'
+no_go_topic: '/perception/no_go_points'
+object_map_topic: '/perception/object_map'
+odometry_topic: '/odom'
+map_path_topic: '/rtabmap/mapPath'
+local_costmap_topic: '/local_costmap/costmap'
+expected_hz.colour_info: 15.0
+expected_hz.depth_info: 15.0
+expected_hz.terrain_obstacles: 10.0
+expected_hz.detections_2d: 10.0
+expected_hz.objects_3d: 10.0
+expected_hz.markers: 5.0
+expected_hz.no_go_points: 0.0
+expected_hz.object_map: 1.0
+expected_hz.odometry: 10.0
+expected_hz.map_path: 0.0
+expected_hz.local_costmap: 2.0
+
+# ---- topics read only while a browser looks at what is made from them --------------------------------------
+terrain_grid_topic: '/perception/terrain/grid'
+detections_image_topic: '/perception/detections_image/compressed'
+colour_topic: '/camera/camera/color/image_raw'
+depth_topic: '/camera/camera/depth/image_rect_raw'
+map_topic: '/map'
+global_costmap_topic: '/global_costmap/costmap'
+map_cloud_topic: '/rtabmap/cloud_map'
+
+# ---- frames, files, other nodes ------------------------------------------------------------------------------
+base_frame: 'base_link'
+odom_frame: 'odom'
+map_frame: 'map'
+camera_frame: 'camera_link'
+recon.root: '~/rover_ws/recon'
+audit.folder: '~/rover_ws/dashboard_audit'
+detector_node: 'rover_object_detection'

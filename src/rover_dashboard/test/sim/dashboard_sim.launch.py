@@ -5,13 +5,24 @@ and the fusion went (their version of this file is in ~/rover_ws/retired). RTAB-
 not started here yet: the MAPPING page shows them as not running. The dashboard itself is NOT started here:
 it is a process of its own, and the test stops it while this keeps running.
 
-The object map works in the frame "odom" here (the simulation has no localisation that publishes "map"), so
-start the dashboard with map_frame:=odom. Run it on a ROS domain and a Gazebo partition of its own:
+The object map works in the frame "odom" here (the simulation has no localisation that publishes "map"), and
+the simulation publishes the depth image under another name. Run it on a ROS domain and a Gazebo partition of its
+own:
 
     export ROS_DOMAIN_ID=87 IGN_PARTITION=rover_test_87
     ros2 launch ~/rover_ws/src/rover_dashboard/test/sim/dashboard_sim.launch.py recon_root:=/tmp/recon_test
 
-The test procedure is in the package README, section "Simulation test".
+and start both halves of the dashboard on the same domain with a settings file that holds these lines:
+
+    map_frame: 'odom'
+    depth_topic: '/camera/camera/aligned_depth_to_color/image_raw'
+    depth_info_topic: '/camera/camera/color/camera_info'
+    recon.root: '/tmp/recon_test'
+
+    export ROS_DOMAIN_ID=87
+    ros2 launch rover_dashboard dashboard.launch.py config:=/path/to/those/lines.yaml use_sim_time:=true
+
+Not run since the dashboard was split into a rover's and a base station's half (2026-12-22).
 """
 import os
 

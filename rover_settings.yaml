@@ -1,0 +1,14 @@
+# This rover's own settings: only the lines that differ from src/rover_dashboard/config/rover.yaml.
+# start.sh gives this file to rover_node. What is in force:  ros2 run rover_dashboard rover_node --show-config --config ~/Rover_Dashboard/rover_settings.yaml
+
+# The Brio 100 gives full HD at 30 pictures a second: PHOTO and RECORD keep that size.
+camera.size: '1920x1080'
+# What is sent to the base station at the start. TRAVERSAL on the page changes it while the rover runs.
+drive_video.height: 720
+drive_video.kbps: 3000
+
+# The rover's GNSS receiver is the GPS inside its radio, the Rocket Prism 5AC at this address. gps_reader asks
+# it once a second with the login in ~/.rover_radio_login on the rover (one line: username password). That file
+# is not part of the repository. A Read-Only Account of the radio is enough for it (the radio's airOS page:
+# System, System Accounts) and safer in a file than the administrator's login.
+gps.port: 'airos://192.168.50.185'
